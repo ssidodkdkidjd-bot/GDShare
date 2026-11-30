@@ -1,383 +1,240 @@
 #include <Geode/Loader.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <Geode/modify/LevelBrowserLayer.hpp>
-#include <Geode/modify/LevelInfoLayer.hpp>
-#include <Geode/modify/EditLevelLayer.hpp>
-#include <Geode/modify/IDManager.hpp>
-#include <Geode/modify/LevelListLayer.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/utils/async.hpp>
-#include <hjfod.gmd-api/include/GMD.hpp>
+#include <Geode/utils/file.hpp>
+
+#include <asp/fs/Path.hpp>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <vector>
 
 using namespace geode::prelude;
-using namespace gmd;
 
-static auto IMPORT_PICK_OPTIONS = file::FilePickOptions {
+static const file::FilePickOptions IMPORT_OPTIONS {
     std::nullopt,
-    {
-        {
-            "GD Level Files",
-            { "*.gmd", "*.gmdl", "*.gmd2", "*.lvl" } // importing gmd2 and lvl files work (also pls thank me (fijiaura) in the changelog)
-        }
-    }
+    {{
+        "Geometry Dash level files",
+        { "*.gmd", "*.gmd2", "*.lvl" }
+    }}
 };
 
-static auto EXPORT_FOLDER_OPTIONS = file::FilePickOptions {
-    std::nullopt,
-    {
-        {
-            "Folders",
-            { "" }
-        }
+// GMD files are plist data. Some older files omit the XML wrapper or gjver
+// attribute, so normalize those forms before asking DS_Dictionary to parse.
+static void normalizePlist(std::string& data) {
+    for (char& ch : data) {
+        if (ch == '\0') ch = ' ';
     }
-};
 
-template <class L>
-static arc::Future<file::PickResult> promptExportLevel(L* level) {
-    auto opts = IMPORT_PICK_OPTIONS;
-    if constexpr (std::is_same_v<L, GJLevelList>) {
-        opts.defaultPath = std::string(level->m_listName) + ".gmdl";
+    auto headerPos = data.substr(0, 100).find("<plist version=\"1.0\">");
+    if (headerPos != std::string::npos) {
+        data.replace(headerPos, 21, "<plist version=\"1.0\" gjver=\"2.0\">");
     }
-    else {
-        opts.defaultPath = std::string(level->m_levelName) + ".gmd";
-    }
-    return file::pick(file::PickMode::SaveFile, opts);
-}
-template <class L>
-static void onExportFilePick(L* level, file::PickResult result) {
-    if (result.isOk()) {
-        auto path = std::move(result).unwrap();
-        if (!path) return;
-        std::optional<std::string> err;
-        if constexpr (std::is_same_v<L, GJLevelList>) {
-            err = exportListAsGmd(level, *path).err();
+
+    if (!data.starts_with("<?xml version")) {
+        if (data.substr(0, 100).find("<plist version") == std::string::npos) {
+            data = "<?xml version=\"1.0\"?><plist version=\"1.0\" gjver=\"2.0\"><dict><k>root</k>" +
+                data + "</dict></plist>";
         }
         else {
-            err = exportLevelAsGmd(level, *path).err();
+            data = "<?xml version=\"1.0\"?>" + data;
         }
-        if (!err) {
-            createQuickPopup(
-                "Exported",
-                (std::is_same_v<L, GJLevelList> ?
-                    "Succesfully exported list" :
-                    "Succesfully exported level"
-                ),
-                "OK", "Open File",
-                [path](auto, bool btn2) {
-                    if (btn2) file::openFolder(*path);
-                }
-            );
-        }
-        else {
-            FLAlertLayer::create(
-                "Error",
-                "Unable to export: " + err.value(),
-                "OK"
-            )->show();
-        }
-    }
-    else {
-        FLAlertLayer::create("Error Exporting", result.unwrapErr(), "OK")->show();
     }
 }
 
-template <class L>
-static void exportMany(std::vector<L*> levels, file::PickResult result) {
-    if (result.isOk()) {
-        auto optPath = std::move(result).unwrap();
-        if (!optPath) return;
-        auto path = std::move(*optPath);
-        
-        std::vector<std::string> errs;
-        for (auto level : levels) {
-            std::optional<std::string> err;
-            if constexpr (std::is_same_v<L, GJLevelList>) {
-                err = exportListAsGmd(level, path / (std::string(level->m_listName) + ".gmdl")).err();
-            }
-            else {
-                err = exportLevelAsGmd(level, path / (std::string(level->m_levelName) + ".gmd")).err();
-            }
-            if (err) errs.push_back(*err);
+static Result<std::string> readLevelData(asp::fs::Path const& path) {
+    auto extension = path.extension().string();
+
+    if (extension == ".gmd") {
+        auto result = file::readString(path);
+        if (!result) {
+            return Err("Unable to read file: {}", result.unwrapErr());
+        }
+        return Ok(std::move(result).unwrap());
+    }
+
+    if (extension == ".lvl") {
+        auto readResult = file::readBinary(path);
+        if (!readResult) {
+            return Err("Unable to read file: {}", readResult.unwrapErr());
         }
 
-        size_t successCount = levels.size() - errs.size();
-        auto successPortion = fmt::format(
-            "Succesfully exported {} {}{}",
-            successCount,
-            (std::is_same_v<L, GJLevelList> ? "list" : "level"),
-            successCount == 1 ? "" : "s"
+        auto compressed = std::move(readResult).unwrap();
+        if (compressed.empty()) {
+            return Err("The selected .lvl file is empty.");
+        }
+
+        unsigned char* uncompressed = nullptr;
+        auto size = ZipUtils::ccInflateMemory(
+            compressed.data(),
+            static_cast<unsigned int>(compressed.size()),
+            &uncompressed
         );
-        if (errs.empty()) {
-            createQuickPopup(
-                "Exported",
-                successPortion,
-                "OK", "Open Folder",
-                [path](auto, bool btn2) {
-                    if (btn2) file::openFolder(path);
-                }
-            );
+
+        if (!size || !uncompressed) {
+            return Err("Unable to decompress this .lvl file.");
         }
-        else {
-            auto formattedErrsAndSuccess = fmt::format("Several errors occurred:\n- {}\n\n{}", fmt::join(errs, "\n- "), successPortion);
-            createQuickPopup(
-                "Exported with Errors",
-                formattedErrsAndSuccess,
-                "OK", "Open Folder",
-                [path](auto, bool btn2) {
-                    if (btn2) file::openFolder(path);
-                }
-            );
+
+        std::string data(
+            reinterpret_cast<char const*>(uncompressed),
+            static_cast<size_t>(size)
+        );
+        std::free(uncompressed);
+        return Ok(std::move(data));
+    }
+
+    if (extension == ".gmd2") {
+        auto unzipResult = file::Unzip::create(path);
+        if (!unzipResult) {
+            return Err("Unable to open .gmd2 archive: {}", unzipResult.unwrapErr());
         }
+
+        auto unzip = std::move(unzipResult).unwrap();
+        auto levelResult = unzip.extract("level.data");
+        if (!levelResult) {
+            return Err("The .gmd2 archive has no readable level.data: {}", levelResult.unwrapErr());
+        }
+
+        auto bytes = std::move(levelResult).unwrap();
+        return Ok(std::string(bytes.begin(), bytes.end()));
     }
-    else {
-        FLAlertLayer::create("Error Exporting", result.unwrapErr(), "OK")->show();
-    }
+
+    return Err("Unsupported file type. Choose a .gmd, .gmd2, or .lvl level file.");
 }
 
-struct $modify(ExportMyLevelLayer, EditLevelLayer) {
-    struct Fields {
-        async::TaskHolder<file::PickResult> pickListener;
-    };
+static Result<GJGameLevel*> importLevel(asp::fs::Path const& path) {
+    auto dataResult = readLevelData(path);
+    if (!dataResult) {
+        return Err("{}", dataResult.unwrapErr());
+    }
 
-    $override
-    bool init(GJGameLevel* level) {
-        if (!EditLevelLayer::init(level))
-            return false;
-        
-        auto menu = this->getChildByID("level-actions-menu");
-        if (menu) {
-            auto btn = CCMenuItemSpriteExtra::create(
-                CircleButtonSprite::createWithSpriteFrameName(
-                    "file.png"_spr, .8f,
-                    CircleBaseColor::Green,
-                    CircleBaseSize::MediumAlt
-                ),
-                this, menu_selector(ExportMyLevelLayer::onExport)
-            );
-            btn->setID("export-button"_spr);
-            menu->addChild(btn);
-            menu->updateLayout();
+    auto data = std::move(dataResult).unwrap();
+    normalizePlist(data);
+
+    auto dictionary = std::make_unique<DS_Dictionary>();
+    if (!dictionary->loadRootSubDictFromString(data)) {
+        return Err("The selected file is not valid Geometry Dash level data.");
+    }
+
+    dictionary->stepIntoSubDictWithKey("root");
+
+    auto level = GJGameLevel::create();
+    if (!level) {
+        return Err("Geometry Dash could not create a level object.");
+    }
+
+    level->dataLoaded(dictionary.get());
+    level->m_isEditable = true;
+    level->m_levelType = GJLevelType::Editor;
+    level->m_stars = 0;
+    level->m_demon = 0;
+    level->m_dailyID = 0;
+    level->m_gauntletLevel = false;
+    level->m_gauntletLevel2 = false;
+
+    // Compatibility with level files created before the modern k4 field.
+    if (!level->m_levelString.size()) {
+        level->m_levelString = dictionary->getStringForKey("k4");
+    }
+
+    return Ok(level);
+}
+
+static void importSelectedLevels(std::vector<asp::fs::Path> const& paths) {
+    if (paths.empty()) return;
+
+    size_t imported = 0;
+    std::vector<std::string> errors;
+
+    for (auto const& path : paths) {
+        auto result = importLevel(path);
+        if (!result) {
+            errors.push_back(fmt::format("{}: {}", path.filename().string(), result.unwrapErr()));
+            continue;
         }
 
-        return true;
+        LocalLevelManager::get()->m_localLevels->insertObject(result.unwrap(), 0);
+        ++imported;
     }
 
-    void onExport(CCObject*) {
-        m_fields->pickListener.spawn(
-            promptExportLevel(m_level),
-            [level = m_level](file::PickResult ev) {
-                onExportFilePick(level, std::move(ev));
-            }
-        );
-    }
-};
-
-struct $modify(ExportOnlineLevelLayer, LevelInfoLayer) {
-    struct Fields {
-        async::TaskHolder<file::PickResult> pickListener;
-    };
-
-    $override
-    bool init(GJGameLevel* level, bool challenge) {
-        if (!LevelInfoLayer::init(level, challenge))
-            return false;
-        
-        auto menu = this->getChildByID("left-side-menu");
-        if (menu) {
-            auto btn = CCMenuItemSpriteExtra::create(
-                CircleButtonSprite::createWithSpriteFrameName(
-                    "file.png"_spr, .8f,
-                    CircleBaseColor::Green,
-                    CircleBaseSize::Medium
-                ),
-                this, menu_selector(ExportOnlineLevelLayer::onExport)
-            );
-            btn->setID("export-button"_spr);
-            menu->addChild(btn);
-            menu->updateLayout();
-        }
-
-        return true;
-    }
-
-    void onExport(CCObject*) {
-        m_fields->pickListener.spawn(
-            promptExportLevel(m_level),
-            [level = m_level](file::PickResult ev) {
-                onExportFilePick(level, std::move(ev));
-            }
-        );
-    }
-};
-
-struct $modify(ImportLayer, LevelBrowserLayer) {
-    struct Fields {
-        async::TaskHolder<file::PickManyResult> importListener;
-        async::TaskHolder<file::PickResult> exportListener;
-    };
-
-    static void importFiles(std::vector<std::filesystem::path> const& paths) {
-        for (auto const& path : paths) {
-            switch (getGmdFileKind(path)) {
-                case GmdFileKind::List: {
-                    auto res = gmd::importGmdAsList(path);
-                    if (res) {
-                        LocalLevelManager::get()->m_localLists->insertObject(*res, 0);
-                    }
-                    else {
-                        return FLAlertLayer::create("Error Importing", res.unwrapErr(), "OK")->show();
-                    }
-                } break;
-
-                case GmdFileKind::Level: {
-                    auto res = gmd::importGmdAsLevel(path);
-                    if (res) {
-                        LocalLevelManager::get()->m_localLevels->insertObject(*res, 0);
-                    }
-                    else {
-                        return FLAlertLayer::create("Error Importing", res.unwrapErr(), "OK")->show();
-                    }
-                } break;
-
-                case GmdFileKind::None: {
-                    // todo: show popup to pick type
-                    return FLAlertLayer::create(
-                        "Error Importing",
-                        fmt::format("Selected file '<cp>{}</c>' is not a GMD file!", path),
-                        "OK"
-                    )->show();
-                } break;
-            }
-        }
-
+    if (imported > 0) {
         auto scene = CCScene::create();
-        auto layer = LevelBrowserLayer::create(
+        auto browser = LevelBrowserLayer::create(
             GJSearchObject::create(SearchType::MyLevels)
         );
-        scene->addChild(layer);
-        CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(.5f, scene));
-    }
-
-    void onImport(CCObject*) {
-        m_fields->importListener.spawn(
-            file::pickMany(IMPORT_PICK_OPTIONS),
-            [](file::PickManyResult result) {
-                if (result.isOk()) {
-                    importFiles(std::move(result).unwrap());
-                }
-                else {
-                    FLAlertLayer::create("Error Importing", result.unwrapErr(), "OK")->show();
-                }
-            }
+        scene->addChild(browser);
+        CCDirector::sharedDirector()->replaceScene(
+            CCTransitionFade::create(.35f, scene)
         );
     }
 
-    void onExport(CCObject*) {
-        if (m_searchObject->m_searchType != SearchType::MyLevels) return;
-        size_t count = 0;
-        std::vector<GJGameLevel*> levelsForExporting = {};
-        for (auto level : CCArrayExt<GJGameLevel*>(m_levels)) {
-            if (!level->m_selected) continue;
-            count += 1;
-            levelsForExporting.push_back(level);
+    auto message = fmt::format(
+        "Imported {} level{}.",
+        imported,
+        imported == 1 ? "" : "s"
+    );
+
+    if (!errors.empty()) {
+        message += fmt::format("\n{} file{} could not be imported:", errors.size(), errors.size() == 1 ? "" : "s");
+        for (size_t i = 0; i < errors.size() && i < 3; ++i) {
+            message += "\n- " + errors[i];
         }
-        if (count < 1 || levelsForExporting.empty()) {
-            FLAlertLayer::create("Nothing here...", "No levels selected for export.", "OK")->show();
+        if (errors.size() > 3) {
+            message += fmt::format("\n- And {} more.", errors.size() - 3);
         }
-        else {
-            m_fields->exportListener.spawn(
-                file::pick(file::PickMode::OpenFolder, EXPORT_FOLDER_OPTIONS),
-                [levelsForExporting](file::PickResult r) {
-                    exportMany(levelsForExporting, std::move(r));
+    }
+
+    FLAlertLayer::create("GD Level Importer", message, "OK")->show();
+}
+
+struct $modify(LevelImporterLayer, LevelBrowserLayer) {
+    struct Fields {
+        async::TaskHolder<file::PickManyResult> importTask;
+    };
+
+    void onImport(CCObject*) {
+        m_fields->importTask.spawn(
+            file::pickMany(IMPORT_OPTIONS),
+            [](file::PickManyResult result) {
+                if (!result) {
+                    FLAlertLayer::create(
+                        "Import failed",
+                        fmt::format("Unable to open the iOS Files picker: {}", result.unwrapErr()),
+                        "OK"
+                    )->show();
+                    return;
                 }
-            );
-        }
+
+                importSelectedLevels(std::move(result).unwrap());
+            }
+        );
     }
 
     $override
     bool init(GJSearchObject* search) {
-        if (!LevelBrowserLayer::init(search))
+        if (!LevelBrowserLayer::init(search)) {
             return false;
+        }
 
-        if (search->m_searchType == SearchType::MyLevels || search->m_searchType == SearchType::MyLists) {
-            auto btnMenu = this->getChildByID("new-level-menu");
+        // Keep the button on My Levels only: this mod imports levels, not lists.
+        if (search->m_searchType == SearchType::MyLevels) {
+            if (auto menu = this->getChildByID("new-level-menu")) {
+                auto label = CCLabelBMFont::create("IMPORT", "goldFont.fnt");
+                label->setScale(.55f);
 
-            auto importBtn = CCMenuItemSpriteExtra::create(
-                CircleButtonSprite::createWithSpriteFrameName(
-                    "file.png"_spr, .85f,
-                    CircleBaseColor::Pink,
-                    CircleBaseSize::Big
-                ),
-                this,
-                menu_selector(ImportLayer::onImport)
-            );
-            importBtn->setID("import-level-button"_spr);
-
-            // This one has an ID but no layout which is CRINGE
-            if (search->m_searchType == SearchType::MyLists && search->m_searchIsOverlay) {
-                btnMenu->addChildAtPosition(importBtn, Anchor::BottomLeft, ccp(0, 60), false);
-            }
-            else {
-                btnMenu->addChild(importBtn);
-                btnMenu->updateLayout();
-            }
-
-            auto otherBtnMenu = this->getChildByID("my-levels-menu");
-
-            if (otherBtnMenu && search->m_searchType == SearchType::MyLevels && !search->m_searchIsOverlay) {
-                auto exportBtn = CCMenuItemSpriteExtra::create(
-                    CircleButtonSprite::createWithSpriteFrameName(
-                        "file.png"_spr, .85f,
-                        CircleBaseColor::Cyan,
-                        CircleBaseSize::Big
-                    ),
+                auto button = CCMenuItemLabel::create(
+                    label,
                     this,
-                    menu_selector(ImportLayer::onExport)
+                    menu_selector(LevelImporterLayer::onImport)
                 );
-                exportBtn->setID("export-level-button"_spr);
-                otherBtnMenu->addChild(exportBtn);
-                otherBtnMenu->updateLayout();
+                button->setID("level-importer.import-button");
+                menu->addChild(button);
+                menu->updateLayout();
             }
         }
 
         return true;
     }
 };
-
-struct $modify(ExportListLayer, LevelListLayer) {
-    struct Fields {
-        async::TaskHolder<file::PickResult> pickListener;
-    };
-
-    $override
-    bool init(GJLevelList* level) {
-        if (!LevelListLayer::init(level))
-            return false;
-        
-        if (auto menu = this->getChildByID("left-side-menu")) {
-            auto btn = CCMenuItemSpriteExtra::create(
-                CircleButtonSprite::createWithSpriteFrameName(
-                    "file.png"_spr, .8f,
-                    CircleBaseColor::Green,
-                    CircleBaseSize::Medium
-                ),
-                this, menu_selector(ExportListLayer::onExport)
-            );
-            btn->setID("export-button"_spr);
-            menu->addChild(btn);
-            menu->updateLayout();
-        }
-
-        return true;
-    }
-
-    void onExport(CCObject*) {
-        m_fields->pickListener.spawn(
-            promptExportLevel(m_levelList),
-            [list = m_levelList](file::PickResult ev) {
-                onExportFilePick(list, std::move(ev));
-            }
-        );
-    }
-};
-
