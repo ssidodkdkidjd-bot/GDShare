@@ -216,7 +216,7 @@ struct $modify(ImportLayer, LevelBrowserLayer) {
         async::TaskHolder<file::PickResult> exportListener;
     };
 
-    static void importFiles(std::vector<std::filesystem::path> const& paths) {
+    static void importFiles(std::vector<asp::fs::Path> const& paths) {
         for (auto const& path : paths) {
             switch (getGmdFileKind(path)) {
                 case GmdFileKind::List: {
