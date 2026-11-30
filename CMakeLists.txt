@@ -25,6 +25,6 @@ endif()
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 target_link_libraries(${PROJECT_NAME} geode-sdk)
-# GMD-API is built and distributed as a separate Geode mod; keep it external
-# during this build so CMake does not require it to already exist in the public index.
-setup_geode_mod(${PROJECT_NAME} EXTERNALS geode.node-ids:1.24.0 hjfod.gmd-api:1.5.3)
+# node-ids is provided at runtime; GMD-API is a real build dependency so
+# its public headers and link interface are available to this mod.
+setup_geode_mod(${PROJECT_NAME} EXTERNALS geode.node-ids:1.24.0)
