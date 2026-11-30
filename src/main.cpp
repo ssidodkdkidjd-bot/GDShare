@@ -49,7 +49,7 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
         if (imported == 0) {
             if (!errors.empty()) {
                 std::string message;
-                for (auto const& error : errors) message += error + "\\n";
+                for (auto const& error : errors) message += error + "\n";
                 FLAlertLayer::create("Import Failed", message, "OK")->show();
             }
             return;
@@ -65,8 +65,8 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
         );
 
         if (!errors.empty()) {
-            std::string message = fmt::format("{} level(s) imported. Some files were skipped:\\n", imported);
-            for (auto const& error : errors) message += error + "\\n";
+            std::string message = fmt::format("{} level(s) imported. Some files were skipped:\n", imported);
+            for (auto const& error : errors) message += error + "\n";
             FLAlertLayer::create("Import Finished", message, "OK")->show();
         }
     }
