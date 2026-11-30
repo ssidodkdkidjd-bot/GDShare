@@ -6,33 +6,30 @@ on:
     branches:
       - ios-level-importer
 
-jobs:
-  build:
-    name: Build iOS Geode mod
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
+# Keep only the newest build queued for this branch.
+concurrency:
+  group: gd-level-importer-ios-${{ github.ref }}
+  cancel-in-progress: true
 
-      - name: Build iOS package
+jobs:
+  build-ios:
+    name: Build iOS Geode mod
+    runs-on: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build .geode package
+        id: build
         uses: geode-sdk/build-geode-mod@main
         with:
-          bindings: geode-sdk/bindings
-          bindings-ref: main
-          combine: true
+          sdk: given
           target: iOS
 
-  package:
-    name: Package iOS build
-    runs-on: ubuntu-latest
-    needs: [build]
-    steps:
-      - uses: geode-sdk/build-geode-mod/combine@main
-        id: build
-
-      - name: Upload .geode package
+      - name: Upload iOS package
         uses: actions/upload-artifact@v4
         with:
           name: GD-Level-Importer-iOS
-          path: ${{ steps.build.outputs.build-output }}
+          path: ${{ steps.build.outputs.build-output }}/*.geode
           if-no-files-found: error
           retention-days: 30
