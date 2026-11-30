@@ -1,16 +1,16 @@
 {
-  "geode": "6.0.0-alpha.1",
+  "geode": "6.0.0",
   "gd": {
     "android": "2.2091",
     "win": "2.2091",
     "mac": "2.2091",
     "ios": "2.2091"
   },
-  "version": "1.6.1",
+  "version": "1.7.0",
   "id": "hjfod.gdshare",
-  "name": "GDShare",
+  "name": "GD Level Importer",
   "developer": "HJfod",
-  "description": "Share levels as files",
+  "description": "Import local Geometry Dash level files into your created levels.",
   "resources": {
     "spritesheets": {
       "GDShare": [
@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "hjfod.gmd-api": "1.5.1",
-    "geode.node-ids": "1.22.0"
+    "geode.node-ids": "1.24.0"
   },
-  "tags": ["utility", "universal"]
+  "tags": ["utility"]
 }
