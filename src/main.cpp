@@ -25,21 +25,20 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
     };
 
     static void importFiles(std::vector<asp::fs::Path> const& paths) {
+        if (paths.empty()) return;
+
         size_t imported = 0;
+        std::vector<std::string> errors;
 
         for (auto const& path : paths) {
             if (getGmdFileKind(path) != GmdFileKind::Level) {
-                FLAlertLayer::create(
-                    "Import Failed",
-                    fmt::format("'<cp>{}</c>' is not a supported level file.", path),
-                    "OK"
-                )->show();
+                errors.push_back(fmt::format("{}: unsupported file type", path));
                 continue;
             }
 
             auto result = gmd::importGmdAsLevel(path);
             if (!result) {
-                FLAlertLayer::create("Import Failed", result.unwrapErr(), "OK")->show();
+                errors.push_back(fmt::format("{}: {}", path, result.unwrapErr()));
                 continue;
             }
 
@@ -47,7 +46,12 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
             ++imported;
         }
 
-        if (imported == 0) return;
+        if (imported == 0) {
+            if (!errors.empty()) {
+                FLAlertLayer::create("Import Failed", fmt::format("{}", fmt::join(errors, "\\n")), "OK")->show();
+            }
+            return;
+        }
 
         auto scene = CCScene::create();
         auto layer = LevelBrowserLayer::create(
@@ -67,7 +71,7 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
                     importFiles(std::move(result).unwrap());
                 }
                 else {
-                    FLAlertLayer::create("Import Cancelled", result.unwrapErr(), "OK")->show();
+                    FLAlertLayer::create("Import Failed", result.unwrapErr(), "OK")->show();
                 }
             }
         );
@@ -87,7 +91,7 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
 
         auto importButton = CCMenuItemSpriteExtra::create(
             CircleButtonSprite::createWithSpriteFrameName(
-                "file.png"_spr, .85f,
+                "import.png"_spr, .85f,
                 CircleBaseColor::Pink,
                 CircleBaseSize::Big
             ),
