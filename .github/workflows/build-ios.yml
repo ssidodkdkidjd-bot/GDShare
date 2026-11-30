@@ -1,0 +1,26 @@
+name: Build iOS mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - port/gd-2.2091-geode-6
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Build for iOS (Geode 6.0.0-alpha.1)
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          target: iOS
+      - name: Upload .geode package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-geode-mod
+          path: ${{ steps.build.outputs.build-output }}/*.geode
+          if-no-files-found: error
