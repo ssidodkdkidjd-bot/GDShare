@@ -32,13 +32,13 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
 
         for (auto const& path : paths) {
             if (getGmdFileKind(path) != GmdFileKind::Level) {
-                errors.push_back(fmt::format("{}: unsupported file type", path));
+                errors.push_back(fmt::format("{}: unsupported file type", path.string()));
                 continue;
             }
 
             auto result = gmd::importGmdAsLevel(path);
             if (!result) {
-                errors.push_back(fmt::format("{}: {}", path, result.unwrapErr()));
+                errors.push_back(fmt::format("{}: {}", path.string(), result.unwrapErr()));
                 continue;
             }
 
@@ -48,7 +48,9 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
 
         if (imported == 0) {
             if (!errors.empty()) {
-                FLAlertLayer::create("Import Failed", fmt::format("{}", fmt::join(errors, "\\n")), "OK")->show();
+                std::string message;
+                for (auto const& error : errors) message += error + "\\n";
+                FLAlertLayer::create("Import Failed", message, "OK")->show();
             }
             return;
         }
@@ -61,6 +63,12 @@ struct $modify(LevelImportLayer, LevelBrowserLayer) {
         CCDirector::sharedDirector()->replaceScene(
             CCTransitionFade::create(.35f, scene)
         );
+
+        if (!errors.empty()) {
+            std::string message = fmt::format("{} level(s) imported. Some files were skipped:\\n", imported);
+            for (auto const& error : errors) message += error + "\\n";
+            FLAlertLayer::create("Import Finished", message, "OK")->show();
+        }
     }
 
     void onImportLevels(CCObject*) {
