@@ -229,7 +229,7 @@ struct $modify(LevelImporterLayer, LevelBrowserLayer) {
                 auto label = CCLabelBMFont::create("IMPORT", "goldFont.fnt");
                 label->setScale(.55f);
 
-                auto button = CCMenuItemLabel::create(
+                auto button = CCMenuItemSpriteExtra::create(
                     label,
                     this,
                     menu_selector(LevelImporterLayer::onImport)
