@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build-ios:
     name: Build iOS Geode mod
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Check out source
         uses: actions/checkout@v4
