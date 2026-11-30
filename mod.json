@@ -1,12 +1,12 @@
 {
-  "geode": "6.0.0",
+  "geode": "6.1.0",
   "gd": {
     "android": "2.2091",
     "win": "2.2091",
     "mac": "2.2091",
     "ios": "2.2091"
   },
-  "version": "1.7.0",
+  "version": "1.7.1",
   "id": "hjfod.gdshare",
   "name": "GD Level Importer",
   "developer": "HJfod",
@@ -19,7 +19,7 @@
     }
   },
   "dependencies": {
-    "hjfod.gmd-api": "1.5.2",
+    "hjfod.gmd-api": "1.5.3",
     "geode.node-ids": "1.24.0"
   },
   "tags": ["utility"]
