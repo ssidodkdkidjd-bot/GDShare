@@ -4,6 +4,7 @@
 #include <Geode/ui/Popup.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
+#include <Geode/cocos/support/zip_support/ZipUtils.h>
 
 #include <asp/fs/Path.hpp>
 #include <cstdlib>
