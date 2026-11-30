@@ -50,7 +50,7 @@ static void normalizePlist(std::string& data) {
 }
 
 static Result<std::string> readLevelData(asp::fs::Path const& path) {
-    auto extension = path.extension().string();
+    auto extension = path.extension();
 
     if (extension == ".gmd") {
         auto result = file::readString(path);
@@ -156,7 +156,7 @@ static void importSelectedLevels(std::vector<asp::fs::Path> const& paths) {
     for (auto const& path : paths) {
         auto result = importLevel(path);
         if (!result) {
-            errors.push_back(fmt::format("{}: {}", path.filename().string(), result.unwrapErr()));
+            errors.push_back(fmt::format("{}: {}", path.filename().value_or("level file").string(), result.unwrapErr()));
             continue;
         }
 
