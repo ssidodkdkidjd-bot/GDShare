@@ -1,6 +1,10 @@
 #include <Geode/Loader.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <Geode/modify/LevelBrowserLayer.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/LocalLevelManager.hpp>
+#include <Geode/binding/GJSearchObject.hpp>
+#include <Geode/mapping/DS_Dictionary.hpp>
 #include <Geode/ui/Popup.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
@@ -18,7 +22,7 @@ static const file::FilePickOptions IMPORT_OPTIONS {
     std::nullopt,
     {{
         "Geometry Dash level files",
-        { "*.gmd", "*.gmd2", "*.lvl" }
+        { "gmd", "gmd2", "lvl" }
     }}
 };
 
