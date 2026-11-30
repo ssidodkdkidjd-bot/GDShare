@@ -19,7 +19,7 @@
     }
   },
   "dependencies": {
-    "hjfod.gmd-api": "1.5.1",
+    "hjfod.gmd-api": "1.5.2",
     "geode.node-ids": "1.24.0"
   },
   "tags": ["utility"]
