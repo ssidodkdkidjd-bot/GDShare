@@ -8,11 +8,11 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Build for iOS (Geode 6.0.0-alpha.1)
+      - name: Build for iOS (Geode 6.1.0)
         id: build
         uses: geode-sdk/build-geode-mod@main
         with:
