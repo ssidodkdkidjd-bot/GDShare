@@ -3,7 +3,7 @@
 #include <Geode/modify/LevelBrowserLayer.hpp>
 #include <Geode/modify/IDManager.hpp>
 #include <Geode/utils/async.hpp>
-#include <hjfod.gmd-api/include/GMD.hpp>
+#include <GMD.hpp>
 
 using namespace geode::prelude;
 using namespace gmd;
